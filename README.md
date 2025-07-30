@@ -28,6 +28,9 @@ gnn-pnm-permeability/
 
 The raw and processed data are too large to be hosted in this repo.
 
+📥 **Download complete training data and ground truth file from Zenodo:**  
+https://zenodo.org/records/16610986
+
 📁 This repository includes **one example image** in `data/image_0001/` to demonstrate the data structure and how to run the code.
 
 🔗 **To use the full dataset**, please download the preprocessed data from **Zenodo** (link to be added).
