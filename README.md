@@ -2,21 +2,105 @@
 
 **An End-to-End Differentiable, Graph Neural Network–Embedded Pore Network Model for Permeability Prediction**
 
-This project develops a physics-inspired machine learning framework that integrates graph neural networks (GNNs) and pore network modeling (PNM) for predicting bulk permeability from pore-scale structures.
+This project implements a physics-informed deep learning framework that couples Graph Neural Networks (GNNs) with a differentiable pore network solver to infer bulk permeability directly from 3D digital rock images.
 
-## 🔍 Key Features
+---
 
-- **GNN for Conductance Prediction**: Learns pore-throat conductance directly from the pore graph structure.
-- **Pore Network Solver**: Uses the predicted conductances in a traditional pore network model to compute bulk permeability.
-- **End-to-End Differentiability**: Employs a discrete adjoint for backpropagation through the physics-based solver, enabling training from bulk data alone.
-- **Interpretability via Gradients**: Performs node-level sensitivity analysis to reveal how individual pore features influence permeability.
-
-## 🏗️ Project Structure
+## 📁 Repository Structure
 
 ```bash
-src/
-├── gnn_model.py       # Defines the GNN
-├── pnm_solver.py      # Pore network flow solver
-├── adjoint_utils.py   # Discrete adjoint functions
-├── train.py           # Training routine
-└── evaluate.py        # Testing + interpretability
+gnn-pnm-permeability/
+├── src/                       # Python source code
+│   ├── GNN_adjoint_training.py     # End-to-end training with adjoint gradients
+│   └── graph_data_generation.py    # Generate graph data from 3D images
+├── data/                     # (Empty folder – see below)
+├── models/                   # (Optional: trained models saved here)
+├── .gitignore
+├── LICENSE
+└── README.md
+```
+
+---
+
+## 📦 Data
+
+The raw and processed data are too large to be hosted in this repo.
+
+🔗 **Download preprocessed data from Zenodo** (link to be added)
+
+Then extract the data under the `data/` folder:
+
+```bash
+data/
+└── image_XXXX/
+    ├── original_image.npy
+    ├── graph_data.pt
+    └── network_params.npz
+```
+
+To prevent accidental commits, `data/` is listed in `.gitignore`.
+
+---
+
+## 🚀 Getting Started
+
+### 1. Install Dependencies
+
+Recommended environment:
+```bash
+conda create -n gnn-pnm python=3.9
+conda activate gnn-pnm
+pip install -r requirements.txt  # (Coming soon)
+```
+Dependencies include:
+- PyTorch
+- PyTorch Geometric
+- OpenPNM
+- PoreSpy
+- NumPy, SciPy, tqdm
+
+### 2. Generate Graph Data
+
+```bash
+python src/graph_data_generation.py \
+    --raw_image_dir /path/to/raw_images \
+    --save_path data \
+    --start_index 533 \
+    --end_index 4000
+```
+
+This will create graph representations for each image.
+
+### 3. Train the GNN Model
+
+```bash
+python src/GNN_adjoint_training.py \
+    --data_path data \
+    --permeability_file /path/to/permeability_values.txt \
+    --output_dir models \
+    --num_images 2000 \
+    --num_epochs 50 \
+    --batch_size 4
+```
+
+This trains a GNN-based model using adjoint gradients and logs predictions.
+
+---
+
+## 📈 Outputs
+
+- Trained model: `models/best_model.pth`
+- Validation results: `models/validation_results_best.npz`
+- Validation indices: `models/validation_image_indices.txt`
+
+---
+
+## 📝 License
+
+This project is licensed under the MIT License.
+
+---
+
+## ✨ Acknowledgments
+
+This project is part of the ITLR-DDSim research initiative on physics-informed machine learning for porous media.
