@@ -28,14 +28,15 @@ gnn-pnm-permeability/
 
 The raw and processed data are too large to be hosted in this repo.
 
-🔗 **Download preprocessed data from Zenodo** (link to be added)
+📁 This repository includes **one example image** in `data/image_0001/` to demonstrate the data structure and how to run the code.
 
-Then extract the data under the `data/` folder:
+🔗 **To use the full dataset**, please download the preprocessed data from **Zenodo** (link to be added).
+
+After downloading, replace the example with the full dataset by extracting the archive into the `data/` folder:
 
 ```bash
 data/
 └── image_XXXX/
-    ├── original_image.npy
     ├── graph_data.pt
     └── network_params.npz
 ```
