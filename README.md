@@ -28,14 +28,18 @@ gnn-pnm-permeability/
 
 The raw and processed data are too large to be hosted in this repo.
 
-🔗 **Download preprocessed data from Zenodo** (link to be added)
+📥 **Download complete training data and ground truth file from Zenodo:**  
+https://zenodo.org/records/16610986
 
-Then extract the data under the `data/` folder:
+📁 This repository includes **one example image** in `data/image_0001/` to demonstrate the data structure and how to run the code.
+
+🔗 **To use the full dataset**, please download the preprocessed data from **Zenodo** (link to be added).
+
+After downloading, replace the example with the full dataset by extracting the archive into the `data/` folder:
 
 ```bash
 data/
 └── image_XXXX/
-    ├── original_image.npy
     ├── graph_data.pt
     └── network_params.npz
 ```
@@ -63,6 +67,10 @@ Dependencies include:
 
 ### 2. Generate Graph Data
 
+You can skip this step if you have downloaded the preprocessed dataset from [Zenodo](https://zenodo.org/records/16610986), which already includes the necessary graph representations.
+
+However, if you would like to generate your own graph data from raw 3D images, run:
+
 ```bash
 python src/graph_data_generation.py \
     --raw_image_dir /path/to/raw_images \
@@ -71,7 +79,7 @@ python src/graph_data_generation.py \
     --end_index 4000
 ```
 
-This will create graph representations for each image.
+This script converts binary rock images into graph-structured data suitable for training the GNN model.
 
 ### 3. Train the GNN Model
 
