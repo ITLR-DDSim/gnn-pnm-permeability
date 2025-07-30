@@ -4,6 +4,8 @@
 
 This project implements a physics-informed deep learning framework that couples Graph Neural Networks (GNNs) with a differentiable pore network solver to infer bulk permeability directly from 3D digital rock images.
 
+![Framework Overview](./fig/framework.png)
+
 ---
 
 ## 📁 Repository Structure
