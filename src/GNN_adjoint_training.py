@@ -48,7 +48,6 @@ def solve_network(g_current, P12, Nt, Np, inlet_pores, outlet_pores, c):
     x = lstsq_result.solution
 
 
-    # x = torch.linalg.solve(A_dense, b)
     if torch.isnan(x).any():
         print("NaN detected in `x_sol` after solving linear system")
         assert not torch.isnan(x).any(), "Detected NaN in x"
@@ -140,7 +139,6 @@ def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_p
     eps = 1e-6  # Adjust epsilon as needed
     identity = torch.eye(A_T.size(0), dtype=dtype, device=device)
     A_T_reg = A_T + eps * identity
-    # lambda_adj = torch.linalg.solve(A_T_reg, dJ_dx)
     lstsq_result = torch.linalg.lstsq(A_T_reg, dJ_dx)
     lambda_adj = lstsq_result.solution
 
@@ -214,11 +212,6 @@ def check_gradients(module, grad_input, grad_output):
         print("--- Gradient Check Complete ---\n")
         assert False, f"NaN found in gradients of module: {module}"
 
-# class GNNLayer(MessagePassing):
-#     def __init__(self, node_dims, edge_dims, output_dims):
-#         super(GNNLayer, self).__init__(aggr='add')
-#         self.W_msg = nn.Linear(node_dims + edge_dims, node_dims)
-#         self.W_apply = nn.Linear(node_dims * 2, output_dims)
 class GNNLayer(MessagePassing):
     def __init__(self, node_dims, edge_dims, output_dims):
         super(GNNLayer, self).__init__(aggr='add')
@@ -293,38 +286,12 @@ class GNNLayer(MessagePassing):
         aggr_out = F.relu(self.W_apply(aggr_out))
         return aggr_out
 
-
-# class GCN(nn.Module):
-#     def __init__(self, node_feats, edge_feats, hidden_feats1, hidden_feats2, edge_predictor_hidden=64):
-#         super(GCN, self).__init__()
-#         self.conv1 = GNNLayer(node_feats, edge_feats, hidden_feats1)
-#         self.conv2 = GNNLayer(hidden_feats1, edge_feats, hidden_feats2)
-
-#         self.edge_predictor = nn.Sequential(
-#             nn.Linear(hidden_feats2 * 2 + edge_feats, edge_predictor_hidden),
-#             nn.ReLU(),
-#             nn.Linear(edge_predictor_hidden, 1)
-#         )
-
-#     def forward(self, x, edge_index, edge_attr):
-#         x = self.conv1(x, edge_index, edge_attr)
-#         x = self.conv2(x, edge_index, edge_attr)
-#         return x
-
-#     def predict_edge_g(self, node_emb, edge_index, edge_attr):
-#         p1 = edge_index[0]
-#         p2 = edge_index[1]
-#         h_p1 = node_emb[p1]
-#         h_p2 = node_emb[p2]
-#         combined = torch.cat([h_p1, h_p2, edge_attr], dim=1)
-#         g_current = F.softplus(self.edge_predictor(combined).squeeze(-1))
-#         return g_current
     
 class GCN(nn.Module):
     def __init__(self, node_feats, edge_feats, hidden_feats1, hidden_feats2, edge_predictor_hidden=64):
         super(GCN, self).__init__()
         self.conv1 = GNNLayer(node_feats, edge_feats, hidden_feats1)
-        # self.conv2 = GNNLayer(hidden_feats1, edge_feats, hidden_feats2)
+        self.conv2 = GNNLayer(hidden_feats1, edge_feats, hidden_feats2)
 
         self.edge_predictor = nn.Sequential(
             nn.Linear(hidden_feats1 * 2 + edge_feats, edge_predictor_hidden),
@@ -334,7 +301,7 @@ class GCN(nn.Module):
 
     def forward(self, x, edge_index, edge_attr):
         x = self.conv1(x, edge_index, edge_attr)
-        # x = self.conv2(x, edge_index, edge_attr)
+        x = self.conv2(x, edge_index, edge_attr)
         return x
 
     def predict_edge_g(self, node_emb, edge_index, edge_attr):
