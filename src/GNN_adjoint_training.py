@@ -368,8 +368,8 @@ def main():
             if match:
                 image_number_str = match.group(1)
                 image_number = int(image_number_str)
-                params_save_path = os.path.join(data_path, f"image_{image_number_str}", 'network_params.npz')
-                graph_pt_path = os.path.join(data_path, f"image_{image_number_str}", 'graph_data.pt')
+                params_save_path = os.path.join(data_path, f"image_{int(image_number_str):04d}", 'network_params.npz')
+                graph_pt_path = os.path.join(data_path, f"image_{int(image_number_str):04d}", 'graph_data.pt')
                 if os.path.exists(params_save_path) and os.path.exists(graph_pt_path):
                     image_numbers.append(image_number)
                     permeabilities.append(perm_value)
@@ -449,7 +449,7 @@ def main():
 
             for image_number, K_star in zip(batch_image_numbers, batch_K_star):
                 image_number_str = f"{image_number:04d}"
-                image_save_path = os.path.join(data_path, f"image_{image_number_str}")
+                image_save_path = os.path.join(data_path, f"image_{int(image_number_str):04d}")
                 params_save_path = os.path.join(image_save_path, 'network_params.npz')
                 graph_pt_path = os.path.join(image_save_path, 'graph_data.pt')
 
@@ -499,7 +499,7 @@ def main():
             for image_number, K_star in zip(val_image_numbers, val_permeabilities):
                 K_star = K_star.to(device)
                 image_number_str = f"{image_number:04d}"
-                image_save_path = os.path.join(data_path, f"image_{image_number_str}")
+                image_save_path = os.path.join(data_path, f"image_{int(image_number_str):04d}")
                 params_save_path = os.path.join(image_save_path, 'network_params.npz')
                 graph_pt_path = os.path.join(image_save_path, 'graph_data.pt')
 
