@@ -11,7 +11,6 @@ from torch_geometric.nn import MessagePassing
 from torch_geometric.utils import add_self_loops, degree
 from torch.utils.data import DataLoader
 from tqdm import tqdm
-import argparse
 
 def apply_boundary_conditions(A, b, boundary_pores, boundary_values):
     A[boundary_pores, :] = 0.0
@@ -40,23 +39,10 @@ def solve_network(g_current, P12, Nt, Np, inlet_pores, outlet_pores, c):
     ])
 
     A_dense, b = apply_boundary_conditions(A_dense, b, boundary_pores, boundary_values)
-
-    eps = 1e-6
-    A_dense = A_dense + eps * torch.eye(A_dense.size(0), dtype=dtype, device=device)
-
-    lstsq_result = torch.linalg.lstsq(A_dense, b)
-    x = lstsq_result.solution
-
-
-    if torch.isnan(x).any():
-        print("NaN detected in `x_sol` after solving linear system")
-        assert not torch.isnan(x).any(), "Detected NaN in x"
+    x = torch.linalg.solve(A_dense, b)
 
     delta_p_throats = x[p1] - x[p2]
     flow_rates = g_current * delta_p_throats
-    if torch.isnan(flow_rates).any():
-        print("NaN detected in `flow_rates` after solving linear system")
-        assert not torch.isnan(flow_rates).any(), "Detected NaN in flow_rates"
 
     inlet_throats_mask_p1 = (p1.unsqueeze(1) == inlet_pores).any(dim=1)
     inlet_throats_mask_p2 = (p2.unsqueeze(1) == inlet_pores).any(dim=1)
@@ -68,10 +54,6 @@ def solve_network(g_current, P12, Nt, Np, inlet_pores, outlet_pores, c):
     total_inflow = flow_out.sum() - flow_in.sum()
 
     K = c * total_inflow
-    if torch.isnan(K).any():
-        print("NaN detected in `x_sol` after solving linear system")
-        assert not torch.isnan(K).any(), "Detected NaN in K"
-
     return x, K, flow_rates
 
 def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_pores, c):
@@ -79,15 +61,7 @@ def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_p
     dtype = g.dtype
 
     dJ_dK = K - K_star
-    if torch.isnan(dJ_dK).any():
-        print("NaNs detected in dJ_dK within compute_adjoint_gradient")
-        print(f"dJ_dK stats - min: {dJ_dK.min().item()}, max: {dJ_dK.max().item()}, mean: {dJ_dK.mean().item()}, std: {dJ_dK.std().item()}")
-        assert not torch.isnan(dJ_dK).any(), "Detected NaN in dJ_dK"
     L_Q = torch.zeros(Np, dtype=dtype, device=device)
-    if torch.isnan(L_Q).any():
-        print("NaNs detected in L_Q within compute_adjoint_gradient")
-        print(f"L_Q stats - min: {L_Q.min().item()}, max: {L_Q.max().item()}, mean: {L_Q.mean().item()}, std: {L_Q.std().item()}")
-        assert not torch.isnan(L_Q).any(), "Detected NaN in L_Q"
 
     p1 = P12[:, 0]
     p2 = P12[:, 1]
@@ -112,10 +86,6 @@ def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_p
 
     dQ_dx = L_Q
     dJ_dx = c * dJ_dK * dQ_dx
-    if torch.isnan(dJ_dx).any():
-        print("NaNs detected in dJ_dx within compute_adjoint_gradient")
-        print(f"dJ_dx stats - min: {dJ_dx.min().item()}, max: {dJ_dx.max().item()}, mean: {dJ_dx.mean().item()}, std: {dJ_dx.std().item()}")
-        assert not torch.isnan(dJ_dx).any(), "Detected NaN in dJ_dx"
 
     indices_diag = torch.cat([p1, p2])
     values_diag = torch.cat([g, g])
@@ -135,13 +105,7 @@ def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_p
     A_dense, _ = apply_boundary_conditions(A_dense, zero_b, boundary_pores, boundary_values)
 
     A_T = A_dense.t()
-    # Add regularization to A_T
-    eps = 1e-6  # Adjust epsilon as needed
-    identity = torch.eye(A_T.size(0), dtype=dtype, device=device)
-    A_T_reg = A_T + eps * identity
-    lstsq_result = torch.linalg.lstsq(A_T_reg, dJ_dx)
-    lambda_adj = lstsq_result.solution
-
+    lambda_adj = torch.linalg.solve(A_T, dJ_dx)
 
     s = x[p1] - x[p2]
     delta_lambda = torch.zeros(Nt, dtype=dtype, device=device)
@@ -168,11 +132,7 @@ def compute_adjoint_gradient(g, x, K, K_star, P12, Nt, Np, inlet_pores, outlet_p
     dJ_dg = torch.zeros(Nt, dtype=dtype, device=device)
     dJ_dg[boundary_throats_mask] = delta_lambda[boundary_throats_mask] * s[boundary_throats_mask] - inlet_term[boundary_throats_mask]
     dJ_dg[non_boundary_throats_mask] = -delta_lambda[non_boundary_throats_mask] * s[non_boundary_throats_mask] + inlet_term[non_boundary_throats_mask]
-    if torch.isnan(dJ_dg).any():
-        print("NaNs detected in dJ_dg within compute_adjoint_gradient")
-        print(f"dJ_dg stats - min: {dJ_dg.min().item()}, max: {dJ_dg.max().item()}, mean: {dJ_dg.mean().item()}, std: {dJ_dg.std().item()}")
-        print(f"dJ_dg: {dJ_dg}")
-        assert not torch.isnan(dJ_dg).any(), "Detected NaN in dJ_dg"
+
     return dJ_dg
 
 def set_seed(seed=40):
@@ -184,109 +144,30 @@ def set_seed(seed=40):
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
-def check_gradients(module, grad_input, grad_output):
-    """
-    Hook to check gradients during back-propagation for NaNs and print details only when issues are detected.
-    """
-    nan_found = False
-    nan_messages = []
-
-    # Check input gradients
-    for i, grad in enumerate(grad_input):
-        if grad is not None and torch.isnan(grad).any():
-            nan_messages.append(f"NaN detected in grad_input[{i}] of {module}")
-            nan_messages.append(f"Gradient input[{i}]: {grad}")
-            nan_found = True
-
-    # Check output gradients
-    for i, grad in enumerate(grad_output):
-        if grad is not None and torch.isnan(grad).any():
-            nan_messages.append(f"NaN detected in grad_output[{i}] of {module}")
-            nan_messages.append(f"Gradient output[{i}]: {grad}")
-            nan_found = True
-
-    if nan_found:
-        print(f"\n--- Checking Gradients in Module: {module} ---")
-        for msg in nan_messages:
-            print(msg)
-        print("--- Gradient Check Complete ---\n")
-        assert False, f"NaN found in gradients of module: {module}"
-
 class GNNLayer(MessagePassing):
     def __init__(self, node_dims, edge_dims, output_dims):
         super(GNNLayer, self).__init__(aggr='add')
         self.W_msg = nn.Linear(node_dims + edge_dims, node_dims)
         self.W_apply = nn.Linear(node_dims * 2, output_dims)
-        
-        # Register hooks to monitor gradients
-        self.W_msg.register_backward_hook(check_gradients)
-        self.W_apply.register_backward_hook(check_gradients)
 
     def forward(self, x, edge_index, edge_attr):
-        # Add self-loops
-        if torch.isnan(x).any():
-            print("NaN detected in node features `x` at the start of forward")
-            assert not torch.isnan(x).any(), "Detected NaN in x"
-        if torch.isnan(edge_attr).any():
-            print("NaN detected in edge attributes `edge_attr` at the start of forward")
-            assert not torch.isnan(edge_attr).any(), "Detected NaN in x"
-
         edge_index, edge_attr = add_self_loops(edge_index, edge_attr, fill_value="mean")
         row, col = edge_index
-
-        # Compute the degree of each node
         deg = degree(col, x.size(0), dtype=x.dtype)
-        if torch.isnan(deg).any():
-            print("NaN detected in `deg` after computing degree")
-            assert not torch.isnan(deg).any(), "Detected NaN in deg"
-
-        # Avoid division by zero in normalization: Replace degree=0 with 1.0 temporarily
-        zero_deg_nodes = (deg == 0)
-        deg[zero_deg_nodes] = 1.0
-
-        # Compute normalization factor
         norm = deg.pow(-0.5)
-        if torch.isnan(norm).any():
-            print("NaN detected in `norm` after degree normalization")
-            assert not torch.isnan(norm).any(), "Detected NaN in norm"
-
-        # For originally zero-degree nodes, set their norm to 0 explicitly
-        norm[zero_deg_nodes] = 0.0
-
-        # Compute edge weights
+        norm[deg == 0] = 0
         edge_weight = norm[row] * norm[col]
-        if torch.isnan(edge_weight).any():
-            print("NaN detected in `edge_weight` before propagate")
-            assert not torch.isnan(edge_weight).any(), "Detected NaN in edge_weight"
-
-        # Run message passing
         out = self.propagate(edge_index, x=x, edge_attr=edge_attr, edge_weight=edge_weight)
-        if torch.isnan(out).any():
-            print("NaN detected in output of propagate call")
-            assert not torch.isnan(out).any(), "Detected NaN in out"
         return out
 
     def message(self, x_j, edge_attr, edge_weight):
-        if torch.isnan(x_j).any():
-            print("NaN in x_j during message passing")
-            assert not torch.isnan(x_j).any(), "Detected NaN in x_j"
-        if torch.isnan(edge_attr).any():
-            print("NaN in edge_attr during message passing")
-            assert not torch.isnan(edge_attr).any(), "Detected NaN in edge_attr"
-        if torch.isnan(edge_weight).any():
-            print("NaN in edge_weight during message passing")
-            assert not torch.isnan(edge_weight).any(), "Detected NaN in edge_weight"
-
         msg = torch.cat([x_j, edge_attr], dim=1)
-        msg = F.relu(self.W_msg(msg))
-        return edge_weight.view(-1, 1) * msg
+        return edge_weight.view(-1, 1) * F.relu(self.W_msg(msg))
 
     def update(self, aggr_out, x):
         aggr_out = torch.cat([x, aggr_out], dim=1)
-        aggr_out = F.relu(self.W_apply(aggr_out))
-        return aggr_out
+        return F.relu(self.W_apply(aggr_out))
 
-    
 class GCN(nn.Module):
     def __init__(self, node_feats, edge_feats, hidden_feats1, hidden_feats2, edge_predictor_hidden=64):
         super(GCN, self).__init__()
@@ -294,7 +175,7 @@ class GCN(nn.Module):
         self.conv2 = GNNLayer(hidden_feats1, edge_feats, hidden_feats2)
 
         self.edge_predictor = nn.Sequential(
-            nn.Linear(hidden_feats1 * 2 + edge_feats, edge_predictor_hidden),
+            nn.Linear(hidden_feats2 * 2 + edge_feats, edge_predictor_hidden),
             nn.ReLU(),
             nn.Linear(edge_predictor_hidden, 1)
         )
@@ -319,29 +200,12 @@ def extract_number(filename):
         return int(match.group(1))
     else:
         return -1
-    
-def parse_args():
-    parser = argparse.ArgumentParser(description="Train GNN-PNM permeability model")
-    parser.add_argument('--data_path', type=str, default='data', help='Path to the data directory')
-    parser.add_argument('--permeability_file', type=str, required=True, help='Path to the permeability values txt file')
-    parser.add_argument('--output_dir', type=str, default='models_LBM', help='Directory to save models and validation results')
-    parser.add_argument('--num_images', type=int, default=2000, help='Max number of samples to use')
-    parser.add_argument('--num_epochs', type=int, default=50, help='Number of training epochs')
-    parser.add_argument('--batch_size', type=int, default=4, help='Batch size')
-    return parser.parse_args()
 
 def main():
-    args = parse_args()
     set_seed(42)
-
-    data_path = args.data_path
-    permeability_file = args.permeability_file
-    desired_num_images = args.num_images
-    output_dir = args.output_dir
-    num_epochs = args.num_epochs
-    batch_size = args.batch_size
-
-    os.makedirs(output_dir, exist_ok=True)
+    data_path = 'data2'
+    permeability_file = '/home/qingqi/qingqi/adjoint method/adjointPNM python/3Draw_validation_g_K/permeability_values.txt'
+    desired_num_images = 4000
 
     image_numbers = []
     permeabilities = []
@@ -395,21 +259,11 @@ def main():
     train_image_numbers, train_permeabilities = zip(*train_data) if train_data else ([], [])
     val_image_numbers, val_permeabilities = zip(*val_data) if val_data else ([], [])
 
-    val_indices_file = os.path.join(output_dir, 'validation_image_indices.txt')
-    with open(val_indices_file, 'w') as f:
-        for image_num in val_image_numbers:
-            f.write(f"{image_num}\n")
-    print(f"Validation image numbers saved to '{val_indices_file}'.")
-
     train_permeabilities = torch.tensor(train_permeabilities, dtype=torch.float32)
     val_permeabilities = torch.tensor(val_permeabilities, dtype=torch.float32)
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"\nUsing device: {device}")
-
-    if len(train_image_numbers) == 0:
-        print("No training data available.")
-        return
 
     sample_idx = train_image_numbers[0]
     sample_str = f"{sample_idx:04d}"
@@ -420,12 +274,16 @@ def main():
     node_feats = x.shape[1]
     edge_feats = edge_attr.shape[1]
 
-    model = GCN(node_feats=node_feats, edge_feats=edge_feats, hidden_feats1=32, hidden_feats2=32, edge_predictor_hidden=32).to(device)
+    model = GCN(node_feats=node_feats, edge_feats=edge_feats, hidden_feats1=64, hidden_feats2=64, edge_predictor_hidden=64).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=1e-6)
+
+    num_epochs = 100
+    batch_size = 2
 
     best_val_loss = float('inf')
     best_epoch = -1
-    best_model_path = os.path.join(output_dir, 'best_model.pth')
+    best_model_path = os.path.join('models_LBM', 'best_model.pth')
+    os.makedirs('models_LBM', exist_ok=True)
 
     for epoch in range(num_epochs):
         print(f"\n--- Epoch {epoch+1}/{num_epochs} ---")
@@ -447,7 +305,7 @@ def main():
             batch_loss = 0.0
             optimizer.zero_grad()
 
-            for image_number, K_star in zip(batch_image_numbers, batch_K_star):
+            for idx_in_batch, (image_number, K_star) in enumerate(zip(batch_image_numbers, batch_K_star)):
                 image_number_str = f"{image_number:04d}"
                 image_save_path = os.path.join(data_path, f"image_{int(image_number_str):04d}")
                 params_save_path = os.path.join(image_save_path, 'network_params.npz')
@@ -469,24 +327,45 @@ def main():
                 edge_index = graph_data['edge_index'].to(device)
                 edge_attr = graph_data['edge_attr'].to(device)
 
+                # Make edge_attr non-negative
+                edge_attr = torch.abs(edge_attr)
+
+                # Apply log transform
+                x = torch.log1p(x)
+                edge_attr = torch.log1p(edge_attr)
+
+
                 node_emb = model(x, edge_index, edge_attr)
+
+                # Check for NaNs in node_emb
+                if torch.isnan(node_emb).any():
+                    print(f"NaN detected in node_emb for image_{image_number_str}, skipping this sample.")
+                    continue
                 P12 = torch.tensor(P12_np, dtype=torch.long, device=device)
                 g_current = model.predict_edge_g(node_emb, P12.t(), edge_attr)
+
                 x_sol, K_pred, flow_rates = solve_network(g_current, P12, Nt, Np,
                                                          torch.tensor(inlet_pores, dtype=torch.long, device=device),
                                                          torch.tensor(outlet_pores, dtype=torch.long, device=device), c)
+                if x_sol is None or K_pred is None:
+                    continue
 
                 loss = 0.5*(K_pred - K_star)**2
-                batch_loss += loss
+                batch_loss += loss.item()
 
                 dJ_dg = compute_adjoint_gradient(g_current, x_sol, K_pred, K_star, P12, Nt, Np,
                                                  torch.tensor(inlet_pores, dtype=torch.long, device=device),
                                                  torch.tensor(outlet_pores, dtype=torch.long, device=device), c)
 
-                dJ_dg_scaled = dJ_dg * 1.0
+                scaling_factor = 1.0 / (epoch + 1)  # Example scaling
+                dJ_dg_scaled = dJ_dg * scaling_factor
+
+
                 g_current.backward(gradient=dJ_dg_scaled)
 
-            epoch_train_loss += batch_loss.item()
+            epoch_train_loss += batch_loss
+            avg_train_loss = epoch_train_loss / len(train_image_numbers) if len(train_image_numbers)>0 else 0.0
+
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             optimizer.zero_grad()
@@ -496,7 +375,7 @@ def main():
         val_K_preds = []
         val_K_stars = []
         with torch.no_grad():
-            for image_number, K_star in zip(val_image_numbers, val_permeabilities):
+            for idx, (image_number, K_star) in enumerate(zip(val_image_numbers, val_permeabilities)):
                 K_star = K_star.to(device)
                 image_number_str = f"{image_number:04d}"
                 image_save_path = os.path.join(data_path, f"image_{int(image_number_str):04d}")
@@ -519,6 +398,13 @@ def main():
                 edge_index = graph_data['edge_index'].to(device)
                 edge_attr = graph_data['edge_attr'].to(device)
 
+                # Make edge_attr non-negative
+                edge_attr = torch.abs(edge_attr)
+
+                # Apply log transform in validation as well
+                x = torch.log1p(x)
+                edge_attr = torch.log1p(edge_attr)
+
                 node_emb = model(x, edge_index, edge_attr)
                 P12 = torch.tensor(P12_np, dtype=torch.long, device=device)
                 g_current = model.predict_edge_g(node_emb, P12.t(), edge_attr)
@@ -530,11 +416,11 @@ def main():
 
                 loss = 0.5*(K_pred - K_star)**2
                 epoch_val_loss += loss.item()
+
                 val_K_preds.append(K_pred.item())
                 val_K_stars.append(K_star.item())
 
         avg_val_loss = epoch_val_loss / len(val_image_numbers) if len(val_image_numbers) > 0 else 0.0
-        avg_train_loss = epoch_train_loss / len(train_image_numbers) if len(train_image_numbers) > 0 else 0.0
 
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
@@ -546,11 +432,27 @@ def main():
                 'best_val_loss': best_val_loss,
             }, best_model_path)
 
-            validation_best_path = os.path.join(output_dir, 'validation_results_best.npz')
-            np.savez(validation_best_path, K_pred=val_K_preds, K_star=val_K_stars)
+            val_predictions_best = val_K_preds.copy()
+            val_ground_truths_best = val_K_stars.copy()
+
+            validation_best_path = os.path.join('models_LBM', 'validation_results_best.npz')
+            np.savez(validation_best_path, K_pred=val_predictions_best, K_star=val_ground_truths_best)
             print(f"\n*** New best model saved at epoch {best_epoch} with validation loss {best_val_loss:.5e} ***")
+            print(f"Validation results saved to '{validation_best_path}'. ***")
 
         print(f"\nEpoch {epoch+1}/{num_epochs}, Training Loss: {avg_train_loss:.5e}, Validation Loss: {avg_val_loss:.5e}")
 
+        num_print = min(10, len(val_K_preds))
+        if num_print>0:
+            print("\nFirst 10 Validation K_pred and K_star values:")
+            for i in range(num_print):
+                print(f"K_pred[{i}] = {val_K_preds[i]:.5e}, K_star[{i}] = {val_K_stars[i]:.5e}")
+        else:
+            print("\nNo validation samples to display.")
+
+
 if __name__ == '__main__':
     main()
+
+
+
